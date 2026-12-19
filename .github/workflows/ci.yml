@@ -1,0 +1,54 @@
+# brok-action's own pipeline.
+#
+#   pull_request    the scripts parse, the Action and the GitLab template are valid YAML and
+#                   declare what they say they declare, and the tests under tests/ run the
+#                   plugin against a stub ingest — including every way a push can be refused,
+#                   which must leave the step green
+#   push to main    the same checks; a green run here is this plugin's release
+#
+# On a GitHub-hosted runner, not ours. This repository is public and nothing it builds needs the
+# stack host.
+
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Scripts parse
+        run: |
+          set -euo pipefail
+          found=0
+          while IFS= read -r -d '' f; do bash -n "$f"; found=1; done \
+            < <(find . -name '*.sh' -not -path './.git/*' -print0)
+          [[ $found -eq 1 ]] || echo "No scripts yet."
+
+      - name: YAML parses
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' f; do
+            python3 -c 'import sys,yaml; yaml.safe_load(open(sys.argv[1]))' "$f"
+          done < <(find . \( -name '*.yml' -o -name '*.yaml' \) -not -path './.git/*' -print0)
+
+      # The Action, the GitLab template and the tests arrive with the task that writes them
+      # (brok-management#151). Until then there is nothing else to check, and saying so is better
+      # than a green run that checked nothing.
+      - name: The plugin behaves, refusals included
+        run: |
+          set -euo pipefail
+          if [[ ! -f action.yml ]]; then
+            echo "::warning::No action.yml yet — the plugin itself is still to be written (brok-management#151)."
+            exit 0
+          fi
+          [[ -d tests ]] || { echo "::error::action.yml exists but tests/ does not. The refusals must be tested."; exit 1; }
+          for t in tests/*.sh; do echo "--- $t"; bash "$t"; done

@@ -1,0 +1,19 @@
+name: Agent — reviewer
+
+# This repository is public, so a pull request can come from anyone. A fork's pull request gets
+# none of this repository's secrets and must not start an agent: review only what was pushed to a
+# branch here.
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, synchronize]
+
+jobs:
+  review:
+    if: >-
+      github.event.pull_request.draft == false
+      && github.event.pull_request.head.repo.full_name == github.repository
+    uses: Brok-Security/.github/.github/workflows/agent-reviewer.yml@main
+    with:
+      pr: ${{ github.event.number }}
+    secrets: inherit
