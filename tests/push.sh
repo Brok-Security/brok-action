@@ -186,5 +186,15 @@ else
 fi
 stop_stub
 
+echo "The credential never reaches the command line"
+# argv is readable through /proc by anything else on the machine, and this runs on the customer's
+# runner. The behaviour cases above already prove the credential still authenticates; this one
+# proves it does not travel where it could be read while it does.
+if grep -qE -- '-u[[:space:]]+"|--user|-H[[:space:]]+"Authorization' bin/push.sh; then
+  bad "credentials in argv — push.sh passes a credential or token as a curl argument"
+else
+  ok "credentials in argv — none: both go in through curl's configuration on stdin"
+fi
+
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

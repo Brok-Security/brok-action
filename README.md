@@ -44,7 +44,7 @@ The template is served by the Brok you push to, one address per version:
 
 ```yaml
 include:
-  - remote: "$BROK_INGEST_URL/ci/gitlab/1.0.0/brok.gitlab-ci.yml"
+  - remote: "$BROK_INGEST_URL/ci/gitlab/1.0.1/brok.gitlab-ci.yml"
 
 push-sbom:
   extends: .brok-sbom

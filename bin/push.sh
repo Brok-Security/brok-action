@@ -73,8 +73,10 @@ main() {
   # A pipeline credential buys exactly one scope. Asking for none is granted none, so `sbom` is
   # named here and nowhere else.
   local token_body token_status token_out
-  token_out=$(curl -sS --max-time 60 -w '\n%{http_code}' \
-                -u "$id:$secret" \
+  # The credential goes in on stdin, never in the command line: argv is readable by anything else
+  # on the machine through /proc, and this runs on the customer's runner, which is often shared.
+  token_out=$(printf 'user = "%s:%s"\n' "$(cfg "$id")" "$(cfg "$secret")" \
+              | curl -sS --max-time 60 -w '\n%{http_code}' -K - \
                 -d grant_type=client_credentials -d scope=sbom \
                 "$url/oauth2/token" 2>&1) || {
     give_up "Brok could not be reached at $url: ${token_out:-no answer}."
@@ -101,9 +103,11 @@ main() {
   [ -n "$plugin" ] && query="$query&plugin=$(enc "$plugin")"
 
   local push_out push_status push_body
-  push_out=$(curl -sS --max-time 300 -w '\n%{http_code}' \
+  # The token the same way, and for the same reason: a bearer token in argv is a bearer token
+  # anyone on the runner can read and use until it expires.
+  push_out=$(printf 'header = "Authorization: Bearer %s"\n' "$(cfg "$token")" \
+             | curl -sS --max-time 300 -w '\n%{http_code}' -K - \
                -X POST "$url/ingest/sboms?$query" \
-               -H "Authorization: Bearer $token" \
                -H 'Content-Type: application/vnd.cyclonedx+json' \
                --data-binary "@$sbom" 2>&1) || {
     give_up "The push to $url did not complete: ${push_out:-no answer}."
@@ -141,6 +145,12 @@ enc() {
     esac
   done
   printf '%s' "$out"
+}
+
+# A value as curl's configuration file spells it: inside double quotes, with backslashes and
+# quotes escaped, so that a secret holding either is still the secret curl sends.
+cfg() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
 # One field out of Brok's small, flat answer. sed rather than jq: a plugin that needs a tool the
