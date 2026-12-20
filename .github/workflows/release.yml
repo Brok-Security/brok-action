@@ -1,0 +1,90 @@
+# A release of the plugin.
+#
+# Tagging v<x.y.z> publishes it: the tag is what a GitHub workflow pins with
+# `uses: Brok-Security/brok-action@v1`, and the GitLab template is attached to the release for
+# brok-infra to fetch and serve under /ci/gitlab/<version>/. Every version stays served, because a
+# pipeline that pinned an old one must keep working — so a release is never deleted or re-tagged.
+#
+# The moving major tag (v1) is updated here too, so that a pipeline can follow the line without
+# naming a patch.
+
+name: release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The version is in a file because the push reports it: the plugin tells Brok which version
+      # pushed, and it reads that from VERSION at run time, not from the tag it happens to be
+      # checked out at. If the two disagree, the release would lie about itself.
+      - name: The tag and VERSION say the same thing
+        run: |
+          set -euo pipefail
+          tag=${GITHUB_REF_NAME#v}
+          file=$(cat VERSION)
+          if [ "$tag" != "$file" ]; then
+            echo "::error::tag $GITHUB_REF_NAME says $tag, VERSION says $file. Update VERSION in the commit you tag."
+            exit 1
+          fi
+
+      - name: The plugin behaves, refusals included
+        run: for t in tests/*.sh; do echo "--- $t"; bash "$t"; done
+
+      - name: Build what the release carries
+        run: |
+          set -euo pipefail
+          bash bin/build-gitlab-template.sh dist/brok.gitlab-ci.yml
+          cd dist && sha256sum brok.gitlab-ci.yml > SHA256SUMS && cat SHA256SUMS
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          major=${GITHUB_REF_NAME%%.*}
+          {
+            echo "The Brok plugin, version $version."
+            echo
+            echo "GitHub Actions:"
+            echo
+            echo '```yaml'
+            echo "- uses: Brok-Security/brok-action@$major"
+            echo "  with:"
+            echo "    sbom: target/bom.json"
+            echo "    version: \${{ github.ref_name }}"
+            echo '```'
+            echo
+            echo "GitLab CI:"
+            echo
+            echo '```yaml'
+            echo "include:"
+            echo "  - remote: \"\$BROK_INGEST_URL/ci/gitlab/$version/brok.gitlab-ci.yml\""
+            echo '```'
+            echo
+            echo "The attached template is what the ingest host serves under \`/ci/gitlab/$version/\`;"
+            echo "\`SHA256SUMS\` is what brok-infra checks before replacing what it serves."
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md \
+            dist/brok.gitlab-ci.yml dist/SHA256SUMS
+
+      # The line's moving tag, after the release exists: a pipeline following v1 should never
+      # arrive at a version whose release is still being made.
+      - name: Move the major tag
+        run: |
+          set -euo pipefail
+          major=${GITHUB_REF_NAME%%.*}
+          git tag -f "$major" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$major"
+          echo "$major now points at $GITHUB_SHA"

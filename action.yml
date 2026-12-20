@@ -1,0 +1,75 @@
+name: Push an SBOM to Brok
+description: >-
+  Push a release's CycloneDX SBOM to Brok, reporting which version of this plugin pushed it.
+  Never fails the build.
+author: Brok
+
+branding:
+  icon: package
+  color: blue
+
+inputs:
+  sbom:
+    description: Path to the CycloneDX JSON document to push, e.g. target/bom.json.
+    required: true
+  version:
+    description: The version being released.
+    required: true
+  commit:
+    description: The commit it was built from. Defaults to the commit this workflow is running on.
+    required: false
+    default: ''
+  built-at:
+    description: When it was built, as an ISO-8601 instant. Defaults to now.
+    required: false
+    default: ''
+  ingest-url:
+    description: >-
+      Where Brok's ingest host answers. Defaults to the BROK_INGEST_URL environment variable, so a
+      workflow may set it once for every step instead of here.
+    required: false
+    default: ''
+  client-id:
+    description: The pipeline credential's id. Defaults to the BROK_CLIENT_ID environment variable.
+    required: false
+    default: ''
+  client-secret:
+    description: The pipeline credential's secret. Defaults to the BROK_CLIENT_SECRET environment variable.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Push the SBOM to Brok
+      shell: bash
+      env:
+        INPUT_SBOM: ${{ inputs.sbom }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_COMMIT: ${{ inputs.commit }}
+        INPUT_BUILT_AT: ${{ inputs.built-at }}
+        INPUT_INGEST_URL: ${{ inputs.ingest-url }}
+        INPUT_CLIENT_ID: ${{ inputs.client-id }}
+        INPUT_CLIENT_SECRET: ${{ inputs.client-secret }}
+        DEFAULT_COMMIT: ${{ github.sha }}
+      run: |
+        # An input wins; otherwise whatever the workflow already put in the environment, which is
+        # how most pipelines will pass the three secrets. Written here rather than in the input
+        # defaults because an action's defaults cannot read the environment.
+        export BROK_SBOM="$INPUT_SBOM"
+        export BROK_VERSION="$INPUT_VERSION"
+        export BROK_COMMIT="${INPUT_COMMIT:-${BROK_COMMIT:-$DEFAULT_COMMIT}}"
+        export BROK_BUILT_AT="${INPUT_BUILT_AT:-${BROK_BUILT_AT:-}}"
+        export BROK_INGEST_URL="${INPUT_INGEST_URL:-${BROK_INGEST_URL:-}}"
+        export BROK_CLIENT_ID="${INPUT_CLIENT_ID:-${BROK_CLIENT_ID:-}}"
+        export BROK_CLIENT_SECRET="${INPUT_CLIENT_SECRET:-${BROK_CLIENT_SECRET:-}}"
+        export BROK_PLUGIN="github-action/$(cat "$GITHUB_ACTION_PATH/VERSION")"
+
+        # Even this is guarded. If the plugin itself is not where it should be, say so and leave
+        # the build alone, exactly as a refused push does.
+        if [ ! -x "$GITHUB_ACTION_PATH/bin/push.sh" ]; then
+          echo "brok: this action is incomplete - bin/push.sh is missing. Nothing was pushed."
+          echo "brok: The build is not affected: Brok reports, it does not gate."
+          exit 0
+        fi
+        "$GITHUB_ACTION_PATH/bin/push.sh"

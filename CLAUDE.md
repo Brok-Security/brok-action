@@ -8,6 +8,14 @@ hostnames, no customer names, no tenant identifiers, no credentials, no internal
 product code — the only Brok address this repository knows is the one the pipeline passes it in
 `BROK_INGEST_URL`. Examples use placeholders.
 
+## This repository is not built by the delivery loop
+
+GitHub does not let a public repository use reusable workflows from a private one, and
+`Brok-Security/.github` is private — so the caller workflows every other repository has cannot
+work here, and this repository is not in the loop's `CODE_REPOS`. It is written by hand. Do not
+add `agent-developer.yml`, `agent-reviewer.yml` or `board.yml`: they would fail before running a
+single step, which is exactly what happened on 2026-12-20.
+
 ## Build
 
 There is nothing to compile. `bash -n` over the scripts, a YAML parse over `action.yml` and the
