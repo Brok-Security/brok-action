@@ -41,6 +41,12 @@ main() {
 
   command -v curl >/dev/null 2>&1 || give_up "curl is not on this runner, so nothing can be pushed."
 
+  # Anything that goes into curl's configuration must be one line. A newline there would not be
+  # part of the value: it would start another configuration directive, and curl has directives
+  # that write files.
+  plain "$id"     || give_up "BROK_CLIENT_ID holds a control character. It is not a credential Brok issued."
+  plain "$secret" || give_up "BROK_CLIENT_SECRET holds a control character. It is not a credential Brok issued."
+
   [ -n "$url" ]     || give_up "BROK_INGEST_URL is not set, so there is nowhere to push to."
   [ -n "$id" ]      || give_up "BROK_CLIENT_ID is not set. Make a pipeline credential on Brok's Pipelines page."
   [ -n "$secret" ]  || give_up "BROK_CLIENT_SECRET is not set. Make a pipeline credential on Brok's Pipelines page."
@@ -95,8 +101,12 @@ main() {
   esac
 
   local token
-  token=$(printf '%s' "$token_body" | sed -n 's/.*"access_token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  token=$(printf '%s' "$token_body" \
+            | sed -n 's/.*"access_token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
   [ -n "$token" ] || give_up "Brok's answer carried no access token. Nothing was pushed."
+  # The token is whatever answered at BROK_INGEST_URL, so it is not trusted to be well formed:
+  # the same one-line rule, checked on the way back as well as on the way out.
+  plain "$token" || give_up "The answer's access token holds a control character. Nothing was pushed."
 
   # --- the push --------------------------------------------------------------------------------
   local query="version=$(enc "$version")&commit=$(enc "$commit")&builtAt=$(enc "$built_at")"
@@ -145,6 +155,15 @@ enc() {
     esac
   done
   printf '%s' "$out"
+}
+
+# One line, and nothing that is not printable. The check is separate from cfg() because it has to
+# be able to stop the push, and a check inside a $(...) could only stop itself.
+plain() {
+  case $1 in
+    *[[:cntrl:]]*) return 1 ;;
+    *) return 0 ;;
+  esac
 }
 
 # A value as curl's configuration file spells it: inside double quotes, with backslashes and

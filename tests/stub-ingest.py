@@ -10,6 +10,8 @@ Environment:
   STUB_SECRET       the client secret it accepts (default "s3cret")
   STUB_PUSH_STATUS  what POST /ingest/sboms answers (default 202)
   STUB_DUPLICATE    "true" to answer as a repeat push
+  STUB_TOKEN        the access token to hand out, for proving a malformed one is refused
+  STUB_TOKEN_BODY   the whole token answer, verbatim, control characters and all
 """
 import base64
 import json
@@ -57,7 +59,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.answer(401, {"error": "invalid_client"})
             if b"scope=sbom" not in body:
                 return self.answer(400, {"error": "invalid_scope"})
-            return self.answer(200, {"access_token": TOKEN, "token_type": "Bearer",
+            raw = os.environ.get("STUB_TOKEN_BODY")
+            if raw is not None:
+                # Deliberately not JSON-encoded, so a test can put a real control character in the
+                # answer - which conforming JSON cannot carry, and a hostile host need not.
+                body = raw.encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                return self.wfile.write(body)
+            token = os.environ.get("STUB_TOKEN", TOKEN)
+            return self.answer(200, {"access_token": token, "token_type": "Bearer",
                                      "expires_in": 300})
 
         if path == "/ingest/sboms":

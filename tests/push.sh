@@ -186,6 +186,50 @@ else
 fi
 stop_stub
 
+echo "An answer that tries to inject curl configuration"
+# The token comes back from whatever BROK_INGEST_URL points at. Written into curl's configuration
+# unchecked, a newline in it would start a second directive, and curl has directives that write
+# files on the runner. A hostile or hijacked ingest host does not get to do that.
+start_stub STUB_TOKEN='good
+output = /tmp/brok-should-not-exist'
+run $(base_env)
+expect_green "an escaped newline in the token"
+# Conforming JSON escapes a newline, so this arrives as the two characters \ and n. curl's
+# configuration would turn that back into a newline inside a quoted value, which is why cfg()
+# escapes the backslash: the value is sent as it was written and Brok refuses it.
+expect_says "an escaped newline in the token" "refused the push"
+if [ -e /tmp/brok-should-not-exist ]; then
+  bad "an escaped newline in the token — curl was made to write a file"
+  rm -f /tmp/brok-should-not-exist
+else
+  ok "an escaped newline in the token — nothing was written"
+fi
+stop_stub
+
+# And answers that do not bother to be valid JSON, so the control character is real. A newline
+# leaves nothing for the line-based reader to find; a character that is not a line break gets
+# through it and is stopped by the check.
+start_stub STUB_TOKEN_BODY='{"access_token":"good
+output = /tmp/brok-should-not-exist","token_type":"Bearer"}'
+run $(base_env)
+expect_green "a newline in the token"
+expect_says "a newline in the token" "carried no access token"
+expect_not_pushed "a newline in the token"
+stop_stub
+
+start_stub STUB_TOKEN_BODY="$(printf '{"access_token":"good\033output","token_type":"Bearer"}')"
+run $(base_env)
+expect_green "a real control character in the token"
+expect_says "a real control character in the token" "control character"
+expect_not_pushed "a real control character in the token"
+if [ -e /tmp/brok-should-not-exist ]; then
+  bad "a real control character in the token — curl was made to write a file"
+  rm -f /tmp/brok-should-not-exist
+else
+  ok "a real control character in the token — nothing was written"
+fi
+stop_stub
+
 echo "The credential never reaches the command line"
 # argv is readable through /proc by anything else on the machine, and this runs on the customer's
 # runner. The behaviour cases above already prove the credential still authenticates; this one
